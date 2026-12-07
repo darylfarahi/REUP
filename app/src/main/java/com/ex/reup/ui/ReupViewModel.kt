@@ -105,6 +105,12 @@ class ReupViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setHardwareAcceleration(enabled: Boolean) {
+        _uiState.update {
+            it.copy(settings = it.settings.copy(hardwareAcceleration = enabled))
+        }
+    }
+
     fun setMetadataMode(mode: MetadataMode) {
         _uiState.update { it.copy(settings = it.settings.copy(metadataMode = mode)) }
     }

@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
                     onPickVideoClick = launchVideoPicker,
                     onSelectOutputFormat = viewModel::setOutputFormat,
                     onSelectCodec = viewModel::setCodec,
+                    onSetHardwareAcceleration = viewModel::setHardwareAcceleration,
                     onSelectMetadataMode = viewModel::setMetadataMode,
                     onUpdateCustomMetadata = viewModel::updateCustomMetadata,
                     onFillMetadataFromSource = viewModel::fillMetadataFromSource,

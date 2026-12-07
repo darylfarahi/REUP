@@ -1,2 +1,25 @@
 # Add project specific R8 rules here.
 # AGP will combine all keep rule files in src/main/keepRules to pass to R8
+
+# FFmpegKit JNI keep rules
+-keep class com.arthenica.ffmpegkit.** { *; }
+-keepclassmembers class com.arthenica.ffmpegkit.** { *; }
+-dontwarn com.arthenica.ffmpegkit.**
+
+# SmartException keep rules
+-keep class com.arthenica.smartexception.** { *; }
+-keepclassmembers class com.arthenica.smartexception.** { *; }
+-dontwarn com.arthenica.smartexception.**
+
+-keepattributes Exceptions, InnerClasses, Signature, Deprecated, SourceFile, LineNumberTable, *Annotation*, EnclosingMethod
+-keepclassmembers class * extends android.app.Activity {
+    public void *(android.view.View);
+}
+
+# REUP Application models and engine classes
+-keep class com.ex.reup.model.** { *; }
+-keepclassmembers class com.ex.reup.model.** { *; }
+-keep class com.ex.reup.engine.** { *; }
+-keepclassmembers class com.ex.reup.engine.** { *; }
+-keep class com.ex.reup.data.** { *; }
+-keepclassmembers class com.ex.reup.data.** { *; }

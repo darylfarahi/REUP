@@ -21,10 +21,12 @@ android {
 
     buildTypes {
         release {
-            optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
-            }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 
@@ -54,7 +56,6 @@ dependencies {
 
     implementation(libs.ffmpeg.kit.full.gpl)
     implementation(libs.smart.exception.java)
-    implementation(libs.startio.sdk)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

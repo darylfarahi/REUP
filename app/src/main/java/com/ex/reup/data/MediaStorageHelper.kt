@@ -101,39 +101,46 @@ object MediaStorageHelper {
             }
         }
 
+        var tempProbeFile: File? = null
         try {
             val safPath = FFmpegKitConfig.getSafParameterForRead(context, uri)
-            if (!safPath.isNullOrBlank()) {
-                val probe = FFprobeKit.getMediaInformation(safPath)
-                val info = probe.mediaInformation
-                if (info != null) {
-                    if (durationMs <= 0L) {
-                        durationMs = ((info.duration?.toDoubleOrNull() ?: 0.0) * 1000.0).toLong()
-                    }
-                    if (sizeBytes <= 0L) {
-                        sizeBytes = info.size?.toLongOrNull() ?: 0L
-                    }
-                    val streams = info.streams ?: emptyList()
-                    for (stream in streams) {
-                        if (stream.type == "video") {
-                            codecName = stream.codec
-                            if (width <= 0) width = stream.width?.toInt() ?: 0
-                            if (height <= 0) height = stream.height?.toInt() ?: 0
-                        } else if (stream.type == "audio") {
-                            hasAudio = true
-                        }
-                    }
-                    val tags = extractTagsMap(info.tags)
-                    if (title.isBlank()) title = tags["title"].orEmpty()
-                    if (artist.isBlank()) artist = tags["artist"].orEmpty()
-                    if (album.isBlank()) album = tags["album"].orEmpty()
-                    if (date.isBlank()) date = tags["date"].orEmpty()
-                    if (genre.isBlank()) genre = tags["genre"].orEmpty()
-                    comment = tags["comment"].orEmpty()
-                    copyright = tags["copyright"].orEmpty()
+            val probePath = if (!safPath.isNullOrBlank()) {
+                safPath
+            } else {
+                tempProbeFile = copyUriToTempFile(context, uri, "probe_")
+                tempProbeFile!!.absolutePath
+            }
+            val probe = FFprobeKit.getMediaInformation(probePath)
+            val info = probe.mediaInformation
+            if (info != null) {
+                if (durationMs <= 0L) {
+                    durationMs = ((info.duration?.toDoubleOrNull() ?: 0.0) * 1000.0).toLong()
                 }
+                if (sizeBytes <= 0L) {
+                    sizeBytes = info.size?.toLongOrNull() ?: 0L
+                }
+                val streams = info.streams ?: emptyList()
+                for (stream in streams) {
+                    if (stream.type == "video") {
+                        codecName = stream.codec
+                        if (width <= 0) width = stream.width?.toInt() ?: 0
+                        if (height <= 0) height = stream.height?.toInt() ?: 0
+                    } else if (stream.type == "audio") {
+                        hasAudio = true
+                    }
+                }
+                val tags = extractTagsMap(info.tags)
+                if (title.isBlank()) title = tags["title"].orEmpty()
+                if (artist.isBlank()) artist = tags["artist"].orEmpty()
+                if (album.isBlank()) album = tags["album"].orEmpty()
+                if (date.isBlank()) date = tags["date"].orEmpty()
+                if (genre.isBlank()) genre = tags["genre"].orEmpty()
+                comment = tags["comment"].orEmpty()
+                copyright = tags["copyright"].orEmpty()
             }
         } catch (_: Exception) {
+        } finally {
+            tempProbeFile?.delete()
         }
 
         SelectedVideo(

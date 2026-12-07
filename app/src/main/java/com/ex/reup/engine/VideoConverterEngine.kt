@@ -1,6 +1,7 @@
 package com.ex.reup.engine
 
 import android.content.Context
+import android.media.MediaCodecList
 import android.net.Uri
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.FFmpegKitConfig
@@ -25,6 +26,8 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 class VideoConverterEngine(private val context: Context) {
+
+    private data class HardwareEncoder(val name: String, val mimeType: String)
 
     @Volatile
     private var activeSessionId: Long? = null
@@ -77,7 +80,14 @@ class VideoConverterEngine(private val context: Context) {
                 null
             }
 
-            val videoCodecArgs = when (effectiveCodec) {
+            val softwareVideoCodecArgs = when (effectiveCodec) {
+                VideoCodec.H264 -> listOf(
+                    "-c:v", "libx264",
+                    "-preset", "veryfast",
+                    "-crf", "23",
+                    "-pix_fmt", "yuv420p"
+                )
+
                 VideoCodec.H265 -> {
                     val base = mutableListOf(
                         "-c:v", "libx265",
@@ -91,13 +101,16 @@ class VideoConverterEngine(private val context: Context) {
                     base
                 }
 
-                VideoCodec.VP9 -> listOf(
-                    "-c:v", "libvpx-vp9",
-                    "-crf", "30",
-                    "-b:v", "0",
-                    "-deadline", "good",
-                    "-cpu-used", "4",
-                    "-row-mt", "1",
+                VideoCodec.MPEG4 -> listOf(
+                    "-c:v", "mpeg4",
+                    "-q:v", "4",
+                    "-pix_fmt", "yuv420p"
+                )
+
+                VideoCodec.MPEG4_XVID -> listOf(
+                    "-c:v", "mpeg4",
+                    "-vtag", "XVID",
+                    "-q:v", "4",
                     "-pix_fmt", "yuv420p"
                 )
 
@@ -108,13 +121,6 @@ class VideoConverterEngine(private val context: Context) {
                     "-cpu-used", "8",
                     "-row-mt", "1",
                     "-usage", "realtime",
-                    "-pix_fmt", "yuv420p"
-                )
-
-                VideoCodec.MPEG4_XVID -> listOf(
-                    "-c:v", "mpeg4",
-                    "-vtag", "XVID",
-                    "-q:v", "4",
                     "-pix_fmt", "yuv420p"
                 )
 
@@ -139,9 +145,17 @@ class VideoConverterEngine(private val context: Context) {
                 )
             }
 
+            val hardwareEncoder = if (settings.hardwareAcceleration) {
+                findHardwareEncoder(effectiveCodec, video.width, video.height)
+            } else {
+                null
+            }
+            val hardwareArgs = hardwareEncoder?.let {
+                hardwareVideoCodecArgs(it, effectiveCodec, video.width, video.height, outputFormat)
+            }
             val stageLabel = "Mengonversi ke ${outputFormat.label} (${effectiveCodec.shortName})..."
 
-            val args = buildFfmpegArgs(
+            fun createArgs(codecArgs: List<String>) = buildFfmpegArgs(
                 inputPath = inputPath,
                 outputPath = tempOutputFile.absolutePath,
                 outputFormat = outputFormat,
@@ -150,12 +164,30 @@ class VideoConverterEngine(private val context: Context) {
                 hasAudio = video.hasAudio,
                 metadataMode = settings.metadataMode,
                 customMetadata = settings.customMetadata,
-                videoCodecArgs = videoCodecArgs,
+                videoCodecArgs = codecArgs,
                 audioCodecArgs = audioCodecArgs
             )
 
-            runFfmpeg(args, expectedDurationMs) { prog, timeMs ->
-                onProgress(prog * 0.95f, timeMs, expectedDurationMs, stageLabel)
+            if (hardwareArgs != null) {
+                try {
+                    runFfmpeg(createArgs(hardwareArgs), expectedDurationMs) { prog, timeMs ->
+                        onProgress(prog * 0.95f, timeMs, expectedDurationMs, stageLabel)
+                    }
+                } catch (error: Exception) {
+                    if (cancelled.get()) throw error
+                    tempOutputFile.delete()
+                    onProgress(0f, 0L, expectedDurationMs, "Encoder hardware tidak kompatibel, beralih ke CPU...")
+                    runFfmpeg(createArgs(softwareVideoCodecArgs), expectedDurationMs) { prog, timeMs ->
+                        onProgress(prog * 0.95f, timeMs, expectedDurationMs, "Mengonversi dengan CPU...")
+                    }
+                }
+            } else {
+                if (settings.hardwareAcceleration) {
+                    onProgress(0f, 0L, expectedDurationMs, "Encoder hardware tidak tersedia, memakai CPU...")
+                }
+                runFfmpeg(createArgs(softwareVideoCodecArgs), expectedDurationMs) { prog, timeMs ->
+                    onProgress(prog * 0.95f, timeMs, expectedDurationMs, stageLabel)
+                }
             }
 
             if (cancelled.get()) {
@@ -247,6 +279,67 @@ class VideoConverterEngine(private val context: Context) {
                 tempOutputFile.delete()
             }
         }
+    }
+
+    private fun findHardwareEncoder(
+        codec: VideoCodec,
+        width: Int,
+        height: Int
+    ): HardwareEncoder? {
+        val mimeType = when (codec) {
+            VideoCodec.H264 -> "video/avc"
+            VideoCodec.H265 -> "video/hevc"
+            else -> return null
+        }
+        val codecInfos = runCatching {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        }.getOrElse { return null }
+
+        return codecInfos
+            .asSequence()
+            .filter { it.isEncoder }
+            .filter { info ->
+                runCatching { info.supportedTypes.any { it.equals(mimeType, ignoreCase = true) } }
+                    .getOrDefault(false)
+            }
+            .filter { info ->
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    info.isHardwareAccelerated && !info.isSoftwareOnly
+                } else {
+                    val name = info.name.lowercase(Locale.US)
+                    !name.startsWith("omx.google.") && !name.startsWith("c2.android.")
+                }
+            }
+            .firstOrNull { info ->
+                width <= 0 || height <= 0 || runCatching {
+                    info.getCapabilitiesForType(mimeType).videoCapabilities
+                        ?.isSizeSupported(width, height) ?: false
+                }.getOrDefault(false)
+            }
+            ?.let { HardwareEncoder(name = it.name, mimeType = mimeType) }
+    }
+
+    private fun hardwareVideoCodecArgs(
+        encoder: HardwareEncoder,
+        codec: VideoCodec,
+        width: Int,
+        height: Int,
+        outputFormat: OutputFormat
+    ): List<String> {
+        val estimatedBitrate = (width.coerceAtLeast(1280) * height.coerceAtLeast(720) * 0.08)
+            .toLong()
+            .coerceIn(1_500_000L, 12_000_000L)
+        val args = mutableListOf(
+            "-c:v",
+            if (encoder.mimeType == "video/avc") "h264_mediacodec" else "hevc_mediacodec",
+            "-b:v", estimatedBitrate.toString()
+        )
+        if (codec == VideoCodec.H265 &&
+            (outputFormat == OutputFormat.MP4 || outputFormat == OutputFormat.MOV)
+        ) {
+            args.addAll(listOf("-tag:v", "hvc1"))
+        }
+        return args
     }
 
     private fun buildVideoFilterChain(settings: ConversionSettings, speedStr: String): String {

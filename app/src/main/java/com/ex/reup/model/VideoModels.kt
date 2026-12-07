@@ -46,8 +46,8 @@ enum class OutputFormat(
     );
 
     fun supportedCodecs(): List<VideoCodec> = when (this) {
-        MP4, MKV -> listOf(VideoCodec.H265, VideoCodec.VP9, VideoCodec.AV1)
-        MOV -> listOf(VideoCodec.H265)
+        MP4, MKV -> listOf(VideoCodec.H264, VideoCodec.H265, VideoCodec.MPEG4, VideoCodec.AV1)
+        MOV -> listOf(VideoCodec.H264, VideoCodec.H265)
         AVI -> listOf(VideoCodec.MPEG4_XVID, VideoCodec.H265)
         WMV -> listOf(VideoCodec.WMV2)
     }
@@ -66,15 +66,20 @@ enum class VideoCodec(
     val displayLabel: String,
     val subtitle: String
 ) {
+    H264(
+        shortName = "H.264",
+        displayLabel = "H.264 (AVC)",
+        subtitle = "AVC • libx264"
+    ),
     H265(
         shortName = "H.265",
         displayLabel = "H.265 (HEVC)",
         subtitle = "HEVC • libx265"
     ),
-    VP9(
-        shortName = "VP9",
-        displayLabel = "VP9",
-        subtitle = "VP9 • libvpx"
+    MPEG4(
+        shortName = "MPEG-4",
+        displayLabel = "MPEG-4",
+        subtitle = "MPEG-4 Part 2 • native encoder"
     ),
     AV1(
         shortName = "AV1",
@@ -177,6 +182,7 @@ data class SelectedVideo(
 data class ConversionSettings(
     val outputFormat: OutputFormat = OutputFormat.MP4,
     val codec: VideoCodec = VideoCodec.H265,
+    val hardwareAcceleration: Boolean = false,
     val metadataMode: MetadataMode = MetadataMode.STRIP,
     val customMetadata: VideoMetadataFields = VideoMetadataFields(),
     val frameEnabled: Boolean = false,

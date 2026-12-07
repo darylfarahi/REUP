@@ -106,7 +106,6 @@ import com.ex.reup.model.OutputFormat
 import com.ex.reup.model.SelectedVideo
 import com.ex.reup.model.VideoCodec
 import com.ex.reup.model.VideoMetadataFields
-import com.ex.reup.ui.components.StartIoBannerBar
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -117,6 +116,7 @@ fun ReupScreen(
     onPickVideoClick: () -> Unit,
     onSelectOutputFormat: (OutputFormat) -> Unit,
     onSelectCodec: (VideoCodec) -> Unit,
+    onSetHardwareAcceleration: (Boolean) -> Unit,
     onSelectMetadataMode: (MetadataMode) -> Unit,
     onUpdateCustomMetadata: (VideoMetadataFields) -> Unit,
     onFillMetadataFromSource: () -> Unit,
@@ -183,9 +183,7 @@ fun ReupScreen(
                 }
             )
         },
-        bottomBar = {
-            StartIoBannerBar()
-        },
+
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState)
         }
@@ -226,6 +224,7 @@ fun ReupScreen(
                     onPickVideoClick = onPickVideoClick,
                     onSelectOutputFormat = onSelectOutputFormat,
                     onSelectCodec = onSelectCodec,
+                    onSetHardwareAcceleration = onSetHardwareAcceleration,
                     onSelectMetadataMode = onSelectMetadataMode,
                     onUpdateCustomMetadata = onUpdateCustomMetadata,
                     onFillMetadataFromSource = onFillMetadataFromSource,
@@ -315,6 +314,7 @@ private fun ConverterTabContent(
     onPickVideoClick: () -> Unit,
     onSelectOutputFormat: (OutputFormat) -> Unit,
     onSelectCodec: (VideoCodec) -> Unit,
+    onSetHardwareAcceleration: (Boolean) -> Unit,
     onSelectMetadataMode: (MetadataMode) -> Unit,
     onUpdateCustomMetadata: (VideoMetadataFields) -> Unit,
     onFillMetadataFromSource: () -> Unit,
@@ -374,6 +374,14 @@ private fun ConverterTabContent(
                 selectedCodec = uiState.settings.codec,
                 enabled = !isBusy,
                 onSelectCodec = onSelectCodec
+            )
+        }
+
+        item {
+            HardwareAccelerationCard(
+                checked = uiState.settings.hardwareAcceleration,
+                enabled = !isBusy && uiState.settings.codec in setOf(VideoCodec.H264, VideoCodec.H265),
+                onCheckedChange = onSetHardwareAcceleration
             )
         }
 
@@ -733,9 +741,9 @@ private fun CodecSelectionCard(
             }
 
             val codecHint = when (selectedFormat) {
-                OutputFormat.MP4 -> "MP4 mendukung H.265, VP9, dan AV1 dengan audio AAC."
-                OutputFormat.MOV -> "MOV menggunakan codec H.265 (HEVC) + audio AAC agar kompatibel."
-                OutputFormat.MKV -> "MKV mendukung penuh H.265, VP9, dan AV1 dengan audio AAC."
+                OutputFormat.MP4 -> "MP4 mendukung H.264, H.265, MPEG-4, dan AV1 dengan audio AAC."
+                OutputFormat.MOV -> "MOV mendukung H.264 atau H.265 dengan audio AAC."
+                OutputFormat.MKV -> "MKV mendukung H.264, H.265, MPEG-4, dan AV1 dengan audio AAC."
                 OutputFormat.AVI -> "AVI mendukung MPEG-4 (Xvid) atau H.265 dengan audio MP3."
                 OutputFormat.WMV -> "WMV menggunakan codec standar WMV8 (wmv2) + audio WMA2."
             }
@@ -743,6 +751,49 @@ private fun CodecSelectionCard(
                 text = codecHint,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun HardwareAccelerationCard(
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                Icons.Default.Speed,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    "Akselerasi Hardware",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Gunakan encoder GPU Android untuk H.264/H.265 bila tersedia. Jika gagal, otomatis memakai CPU.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                enabled = enabled
             )
         }
     }
