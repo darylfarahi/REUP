@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
+import android.widget.Toast
+import java.net.HttpURLConnection
+import java.net.URL
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -47,6 +50,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.VideoFile
@@ -93,6 +97,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ex.reup.data.MediaStorageHelper
@@ -108,6 +113,9 @@ import com.ex.reup.model.VideoCodec
 import com.ex.reup.model.VideoMetadataFields
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -243,7 +251,7 @@ fun ReupScreen(
                         selectedTab = 1
                         onRefreshHistory()
                     },
-                    onPlayUri = { uri, mime -> launchPlayIntent(context, uri, mime) }
+                    onPlayUri = { uri, mime -> launchPlayIntent(context, uri, mime) },
                 )
             } else {
                 HistoryTabContent(
@@ -254,7 +262,7 @@ fun ReupScreen(
                     onShare = { item -> launchShareIntent(context, item.uri, item.displayName, item.mimeType) },
                     onRequestRename = { item -> renameTarget = item },
                     onRequestEditMetadata = { item -> editMetadataTarget = item },
-                    onRequestDelete = { item -> deleteTarget = item }
+                    onRequestDelete = { item -> deleteTarget = item },
                 )
             }
         }
@@ -1352,8 +1360,31 @@ private fun ConversionActionSection(
             conversionState !is ConversionState.Preparing &&
             conversionState !is ConversionState.Converting
 
+        // ---- Gate Shopee: setiap 2x klik konversi, wajib klik banner Shopee ----
+        var convertClickCount by rememberSaveable { mutableIntStateOf(0) }
+        var shopeeUnlocked by rememberSaveable { mutableStateOf(false) }
+        val shopeeGateActive = convertClickCount >= 2 && !shopeeUnlocked
+
+        val gatedStartConversion = {
+            if (shopeeGateActive) {
+                Toast.makeText(
+                    context,
+                    "Klik banner Shopee di bawah untuk melanjutkan konversi",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                if (convertClickCount >= 2) {
+                    // Siklus baru setelah unlock
+                    convertClickCount = 0
+                    shopeeUnlocked = false
+                }
+                convertClickCount++
+                onStartConversion()
+            }
+        }
+
         Button(
-            onClick = onStartConversion,
+            onClick = gatedStartConversion,
             enabled = canStart,
             modifier = Modifier
                 .fillMaxWidth()
@@ -1366,6 +1397,103 @@ private fun ConversionActionSection(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold
             )
+        }
+
+        ShopeeAffiliateBanner(
+            isGateActive = shopeeGateActive,
+            onBannerClicked = {
+                if (shopeeGateActive) {
+                    shopeeUnlocked = true
+                    convertClickCount = 0
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ShopeeAffiliateBanner(
+    isGateActive: Boolean,
+    onBannerClicked: () -> Unit
+) {
+    val context = LocalContext.current
+    var fetchedUrls by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    LaunchedEffect(Unit) {
+        fetchedUrls = fetchAffiliateLinks()
+    }
+
+    if (fetchedUrls.isNotEmpty()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    val url = fetchedUrls.random()
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    try {
+                        context.startActivity(intent)
+                    } catch (_: Exception) {
+                    }
+                    onBannerClicked()
+                },
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = if (isGateActive) Color(0xFFE64A19) else Color(0xFFFF5722)
+            ),
+            border = if (isGateActive) BorderStroke(2.dp, Color.White) else null
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ShoppingBag,
+                    contentDescription = null,
+                    tint = Color.White
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Shopee",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            }
+            if (isGateActive) {
+                Text(
+                    text = "Klik di sini untuk melanjutkan konversi",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+private const val PASTEBIN_AFFILIATE_URL = "https://pastebin.com/raw/r4jsngMq"
+
+private suspend fun fetchAffiliateLinks(): List<String> {
+    return withContext(Dispatchers.IO) {
+        try {
+            val url = URL(PASTEBIN_AFFILIATE_URL)
+            val connection = url.openConnection() as HttpURLConnection
+            connection.connectTimeout = 5000
+            connection.readTimeout = 5000
+            connection.requestMethod = "GET"
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            body.lineSequence()
+                .map { it.trim() }
+                .filter { it.startsWith("http") }
+                .toList()
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 }
@@ -1383,50 +1511,51 @@ private fun HistoryTabContent(
 ) {
     val context = LocalContext.current
 
-    if (isLoading && items.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
-        return
-    }
-
-    if (items.isEmpty()) {
+    Column(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            contentAlignment = Alignment.Center
+                .weight(1f)
+                .fillMaxWidth()
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    Icons.Default.Folder,
-                    contentDescription = null,
-                    modifier = Modifier.size(48.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    "Belum ada video di Movies/REUP",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    "Video hasil konversi akan otomatis muncul di sini dan bisa di-rename, edit metadata, diputar, atau dibagikan.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        return
-    }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+            if (isLoading && items.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else if (items.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Folder,
+                            contentDescription = null,
+                            modifier = Modifier.size(48.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "Belum ada video di Movies/REUP",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "Video hasil konversi akan otomatis muncul di sini dan bisa di-rename, edit metadata, diputar, atau dibagikan.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
         if (isUpdatingMetadata) {
             item {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -1520,6 +1649,9 @@ private fun HistoryTabContent(
                             )
                         }
                     }
+                }
+            }
+        }
                 }
             }
         }
