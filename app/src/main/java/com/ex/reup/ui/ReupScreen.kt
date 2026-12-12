@@ -1638,15 +1638,25 @@ private fun HistoryTabContent(
                             Spacer(Modifier.width(4.dp))
                             Text("Metadata")
                         }
-                        IconButton(onClick = { onShare(item) }) {
-                            Icon(Icons.Default.Share, contentDescription = "Bagikan")
+                        TextButton(onClick = { onShare(item) }) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Bagikan")
                         }
-                        IconButton(onClick = { onRequestDelete(item) }) {
+                        TextButton(
+                            onClick = { onRequestDelete(item) },
+                            colors = ButtonDefaults.textButtonColors().copy(
+                                contentColor = MaterialTheme.colorScheme.error,
+                                disabledContentColor = MaterialTheme.colorScheme.error
+                            )
+                        ) {
                             Icon(
                                 Icons.Default.Delete,
-                                contentDescription = "Hapus",
-                                tint = MaterialTheme.colorScheme.error
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
                             )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Hapus")
                         }
                     }
                 }
